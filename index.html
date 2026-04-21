@@ -1,0 +1,257 @@
+<!DOCTYPE html><html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Battle Royale Pro</title><style>
+body { margin:0; overflow:hidden; font-family:Arial; }
+
+/* HUD */
+#hud {
+    position:absolute;
+    top:10px;
+    left:10px;
+    color:white;
+    font-size:18px;
+}
+
+/* Vida */
+#hpbar {
+    width:200px;
+    height:20px;
+    background:#400;
+}
+#hp {
+    height:100%;
+    background:#0f0;
+}
+
+/* Botão tiro */
+#shoot {
+    position:absolute;
+    right:20px;
+    bottom:40px;
+    width:80px;
+    height:80px;
+    border-radius:50%;
+    background:red;
+    opacity:0.7;
+}
+
+/* Joystick */
+#joystick {
+    position:absolute;
+    left:20px;
+    bottom:40px;
+    width:100px;
+    height:100px;
+    background:#555;
+    border-radius:50%;
+}
+#stick {
+    position:absolute;
+    width:50px;
+    height:50px;
+    background:#ccc;
+    border-radius:50%;
+    left:25px;
+    top:25px;
+}
+
+/* Mira */
+#crosshair {
+    position:absolute;
+    top:50%;
+    left:50%;
+    width:10px;
+    height:10px;
+    background:white;
+    transform:translate(-50%,-50%);
+}
+</style></head>
+<body><div id="hud">
+    <div id="hpbar"><div id="hp"></div></div>
+    <div id="info"></div>
+</div><div id="crosshair"></div>
+<div id="shoot"></div><div id="joystick"><div id="stick"></div></div><script src="https://cdn.jsdelivr.net/npm/three@0.158/build/three.min.js"></script><script>
+// ===== CENA =====
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x87ceeb, 20, 120);
+
+// ===== CAMERA =====
+const camera = new THREE.PerspectiveCamera(75, innerWidth/innerHeight, 0.1, 1000);
+
+// ===== RENDER =====
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+// ===== LUZ =====
+const light = new THREE.DirectionalLight(0xffffff, 1);
+light.position.set(20,30,10);
+light.castShadow = true;
+scene.add(light);
+
+// ===== CHÃO MELHOR =====
+const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(300,300),
+    new THREE.MeshStandardMaterial({ color:0x2e8b57 })
+);
+ground.rotation.x = -Math.PI/2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// ===== PLAYER =====
+const player = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.5,1),
+    new THREE.MeshStandardMaterial({ color:0x00ffcc })
+);
+player.position.set(0,1,0);
+scene.add(player);
+
+let playerHP = 100;
+
+// ===== CAMERA TPS SUAVE =====
+camera.position.set(0,5,10);
+
+// ===== BOTS MELHORADOS =====
+let bots = [];
+for(let i=0;i<20;i++){
+    let bot = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.5,1),
+        new THREE.MeshStandardMaterial({ color:0xff4444 })
+    );
+    bot.position.set(Math.random()*80-40,1,Math.random()*80-40);
+    bot.hp = 100;
+    scene.add(bot);
+    bots.push(bot);
+}
+
+// ===== ZONA SEGURA =====
+let zoneRadius = 120;
+const zone = new THREE.Mesh(
+    new THREE.RingGeometry(zoneRadius-1, zoneRadius, 64),
+    new THREE.MeshBasicMaterial({ color:0x0000ff, side:THREE.DoubleSide })
+);
+zone.rotation.x = -Math.PI/2;
+scene.add(zone);
+
+// ===== JOYSTICK =====
+let joyActive=false, joyX=0, joyY=0;
+const joystick = document.getElementById("joystick");
+const stick = document.getElementById("stick");
+
+joystick.addEventListener("touchstart", ()=> joyActive=true);
+
+joystick.addEventListener("touchend", ()=>{
+    joyActive=false; joyX=0; joyY=0;
+    stick.style.left="25px"; stick.style.top="25px";
+});
+
+joystick.addEventListener("touchmove", e=>{
+    let r = joystick.getBoundingClientRect();
+    let t = e.touches[0];
+
+    joyX = t.clientX - r.left - 50;
+    joyY = t.clientY - r.top - 50;
+
+    let d = Math.sqrt(joyX*joyX+joyY*joyY);
+    if(d>40){ joyX=joyX/d*40; joyY=joyY/d*40; }
+
+    stick.style.left=(joyX+25)+"px";
+    stick.style.top=(joyY+25)+"px";
+});
+
+// ===== TIRO MELHOR =====
+let bullets=[];
+document.getElementById("shoot").addEventListener("touchstart", ()=>{
+    let bullet = new THREE.Mesh(
+        new THREE.SphereGeometry(0.2),
+        new THREE.MeshBasicMaterial({ color:0xffff00 })
+    );
+    bullet.position.copy(player.position);
+
+    let dir = new THREE.Vector3(0,0,-1).applyQuaternion(player.quaternion);
+    bullet.velocity = dir.multiplyScalar(1);
+
+    scene.add(bullet);
+    bullets.push(bullet);
+});
+
+// ===== IA MELHOR =====
+function updateBots(){
+    bots.forEach(bot=>{
+        let dist = bot.position.distanceTo(player.position);
+
+        let dir = player.position.clone().sub(bot.position).normalize();
+
+        if(dist < 30){
+            bot.position.add(dir.multiplyScalar(0.05));
+        }
+
+        if(dist < 2){
+            playerHP -= 0.1;
+        }
+    });
+}
+
+// ===== ZONA =====
+function updateZone(){
+    zoneRadius -= 0.01;
+    zone.scale.set(zoneRadius/120, zoneRadius/120, 1);
+
+    let dist = player.position.length();
+    if(dist > zoneRadius){
+        playerHP -= 0.2;
+    }
+}
+
+// ===== BALAS =====
+function updateBullets(){
+    bullets.forEach((b,i)=>{
+        b.position.add(b.velocity);
+
+        bots.forEach((bot,bi)=>{
+            if(b.position.distanceTo(bot.position)<1){
+                bot.hp -= 50;
+                if(bot.hp<=0){
+                    scene.remove(bot);
+                    bots.splice(bi,1);
+                }
+                scene.remove(b);
+                bullets.splice(i,1);
+            }
+        });
+    });
+}
+
+// ===== LOOP =====
+function animate(){
+    requestAnimationFrame(animate);
+
+    if(joyActive){
+        player.position.x += joyX * 0.02;
+        player.position.z += joyY * 0.02;
+    }
+
+    // Camera suave
+    camera.position.lerp(
+        new THREE.Vector3(player.position.x,5,player.position.z+10),
+        0.1
+    );
+    camera.lookAt(player.position);
+
+    updateBots();
+    updateBullets();
+    updateZone();
+
+    // HUD
+    document.getElementById("hp").style.width = playerHP+"%";
+    document.getElementById("info").innerText = "Bots: " + bots.length;
+
+    renderer.render(scene,camera);
+}
+
+animate();
+</script></body>
+</html>
